@@ -264,9 +264,12 @@ const handleGetTypeofGoal = async (idGoal: number) => {
     });
 }
 
+// Idempotent: adding a label the goal already has is not an error (double click, slow reload)
 const handleAddTypeofGoalToGoalType = async (idTypeGoal: number, idGoal: number) => {
-    return await prisma.goalType.create({
-        data: { idTypeGoal, idGoal }
+    return await prisma.goalType.upsert({
+        where: { idGoal_idTypeGoal: { idGoal, idTypeGoal } },
+        update: {},
+        create: { idTypeGoal, idGoal }
     });
 }
 
@@ -297,11 +300,10 @@ const handleDeleteAllTypeofGoal = async (idTypeGoal: number) => {
     });
 }
 
+// Idempotent: removing a label the goal no longer has is not an error
 const handleDeleteTypeofGoalOnGoalType = async (idTypeGoal: number, idGoal: number) => {
-    return await prisma.goalType.delete({
-        where: {
-            idGoal_idTypeGoal: { idGoal, idTypeGoal }
-        }
+    return await prisma.goalType.deleteMany({
+        where: { idGoal, idTypeGoal }
     });
 }
 
