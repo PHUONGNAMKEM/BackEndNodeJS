@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { Prisma } from "@prisma/client";
 import { handleDeleteUser, handleGetAllUserAPI, handleGetUserById, handleRegister, handleUpdateUser } from "services/client/api/userServiceApi";
 
 const registerAPI = async (req: Request, res: Response) => {
@@ -7,7 +8,8 @@ const registerAPI = async (req: Request, res: Response) => {
 
         if (!username || !email || !password) {
             return res.status(400).json({
-                message: "Full name, email and password are required"
+                data: null,
+                message: "Username, email and password are required"
             });
         }
 
@@ -20,10 +22,11 @@ const registerAPI = async (req: Request, res: Response) => {
             statusCode: 201
         })
     } catch (error) {
-        return res.status(500).json({
-            message: "(Register) Create User Failed",
-            error: (error as Error).message
-        });
+        // duplicate username (checked in the service) or email (unique in the database)
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            return res.status(400).json({ data: null, message: "This email is already used by another account" });
+        }
+        return res.status(400).json({ data: null, message: (error as Error).message });
     }
 }
 
@@ -74,6 +77,10 @@ const updateUserAPI = async (req: Request, res: Response) => {
             statusCode: 200
         })
     } catch (error) {
+        // username and email are both unique in the database
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            return res.status(400).json({ data: null, message: "This username or email is already used by another account" });
+        }
         return res.status(500).json({
             message: "Update User Failed",
             error: (error as Error).message
