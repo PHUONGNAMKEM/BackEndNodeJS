@@ -1,11 +1,10 @@
 import { prisma } from "config/client"
-import { handleGetTasksByGoalId } from "./taskServiceApi";
+import { updateStatusProgressGoal } from "./goalServiceApi";
 
 const handleGetAllColumn = async (idGoal: number) => {
     return await prisma.column.findMany({
-        where: {
-            idGoal
-        }
+        where: { idGoal },
+        orderBy: [{ order: 'asc' }, { idColumn: 'asc' }]
     });
 }
 
@@ -15,43 +14,45 @@ const handleCreateColumn = async (title: string, idGoal: number) => {
         orderBy: { order: 'desc' },
     });
 
-    const nextOrder = lastColumn?.order ? lastColumn.order + 1 : 1;
-
-    const column = await prisma.column.create({
+    return await prisma.column.create({
         data: {
             title,
-            order: nextOrder,
+            order: (lastColumn?.order ?? 0) + 1,
             idGoal
         },
     });
-    return column;
 }
 
-const handleDeleteColumn = async (idColumn: number) => {
-    await prisma.task.deleteMany({
-        where: { idColumn },
+// Deleting a list also deletes its tasks, then the goal progress is recalculated
+const handleDeleteColumn = async (idGoal: number, idColumn: number) => {
+    const columnDeleted = await prisma.$transaction(async (tx) => {
+        await tx.task.deleteMany({ where: { idColumn, idGoal } });
+        return await tx.column.delete({ where: { idColumn, idGoal } });
     });
 
-    const columnDeleted = await prisma.column.delete({
-        where: { idColumn },
-    });
-
+    await updateStatusProgressGoal(idGoal);
     return columnDeleted;
 }
 
-const handleUpdateColumn = async (idColumn: number, title: string) => {
-    const columnUpdated = await prisma.column.update({
-        where: {
-            idColumn
-        },
-        data: {
-            title
-        }
-    })
+const handleUpdateColumn = async (idGoal: number, idColumn: number, title: string) => {
+    return await prisma.column.update({
+        where: { idColumn, idGoal },
+        data: { title }
+    });
+}
 
-    return columnUpdated;
+// Save a new order of the lists of a goal: ids in display order
+const handleReorderColumns = async (idGoal: number, orderedIds: number[]) => {
+    return await prisma.$transaction(
+        orderedIds.map((idColumn, index) =>
+            prisma.column.update({
+                where: { idColumn, idGoal },
+                data: { order: index + 1 }
+            })
+        )
+    );
 }
 
 export {
-    handleGetAllColumn, handleCreateColumn, handleDeleteColumn, handleUpdateColumn
+    handleGetAllColumn, handleCreateColumn, handleDeleteColumn, handleUpdateColumn, handleReorderColumns
 }
