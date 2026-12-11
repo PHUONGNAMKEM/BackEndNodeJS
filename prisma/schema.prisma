@@ -44,7 +44,7 @@ enum GoalStatus {
 
 model User {
   idUser    Int      @id @default(autoincrement())
-  username  String   @db.VarChar(200)
+  username  String   @unique @db.VarChar(200) // login name, so it must be unique
   password  String   @db.VarChar(200)
   email     String   @unique @db.VarChar(200)
   point     Int
@@ -55,6 +55,9 @@ model User {
 
   // Relations (1 User have many Goal)
   goals Goal[]
+
+  // Labels are private to each user
+  labels TypeofGoal[]
 
   @@map("User") // <- name of table was born in mysql
 }
@@ -70,6 +73,12 @@ model Goal {
   progress    Int
   isPublic    Boolean
   background  String?    @db.VarChar(512) // URL so long -> 512
+  // Saved / bookmarked by the owner
+  isBookmarked    Boolean @default(false)
+  // Appearance: card (goal list) and board (task detail page)
+  cardColor       String? @db.VarChar(50)
+  boardBackground String? @db.VarChar(512)
+  boardColor      String? @db.VarChar(50)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -112,12 +121,17 @@ model Task {
 
 model TypeofGoal {
   idTypeGoal Int    @id @default(autoincrement())
-  nameType   String @unique @db.VarChar(100)
+  nameType   String @db.VarChar(100)
   theme      String @default("#0958d9") @db.VarChar(100)
+
+  // Owner: every user has their own labels (names are unique per user)
+  idUser Int
+  user   User @relation(fields: [idUser], references: [idUser], onDelete: Cascade)
 
   // Field between Goal and TypeofGoal
   goalTypes GoalType[]
 
+  @@unique([idUser, nameType])
   @@map("TypeofGoal")
 }
 
