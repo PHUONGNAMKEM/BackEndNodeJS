@@ -3,7 +3,9 @@ import {
     deleteAllTypeofGoalAPI, deleteGoalAPI, deleteTypeofGoalOnGoalTypeAPI, getAllGoalByUserIdAPI, getAllTypeofGoalAPI,
     getGoalByIdAPI, getTypeofGoalByIdAPI, setGoalBookmarkAPI, updateGoalAPI, updateGoalAppearanceAPI, updateTypeofGoalAPI
 } from 'controllers/client/apiController/apiGoalController';
-import { loginAPI, logoutAPI, getAccountAPI, updateAccountAPI, changePasswordAPI } from 'controllers/client/apiController/apiLoginController';
+import {
+    loginAPI, logoutAPI, getAccountAPI, updateAccountAPI, changePasswordAPI, updateAvatarAPI, removeAvatarAPI
+} from 'controllers/client/apiController/apiLoginController';
 import { deleteUserAPI, getAllUserAPI, getUserByIdAPI, registerAPI, updateUserAPI } from 'controllers/client/apiController/apiUserController';
 import express, { Express } from 'express';
 import { checkValidJWT } from 'src/middleware/jwt.middleware';
@@ -34,6 +36,8 @@ const apiRoutes = (app: Express) => {
     router.get('/account', getAccountAPI);
     router.put('/account', updateAccountAPI);
     router.put('/account/password', changePasswordAPI);
+    router.put('/account/avatar', fileUploadMiddleware('avatar', 'avatars'), updateAvatarAPI);
+    router.delete('/account/avatar', removeAvatarAPI);
 
     // User (admin screens; a normal user only reaches their own record, see also /account)
     router.get('/user', authorizeRole(["ADMIN"]), getAllUserAPI);

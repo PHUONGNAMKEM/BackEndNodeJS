@@ -4,10 +4,11 @@ import path from "path";
 import { prisma } from "config/client";
 
 /**
- * Where goal images live (decision D-018).
+ * Where uploaded images live (decision D-018).
  *
- * New images: <UPLOAD_DIR>/goals/<idUser>/<sha256>.<ext>, served at /uploads/<key>.
- * The database stores the key "goals/<idUser>/<sha256>.<ext>".
+ * New images: <UPLOAD_DIR>/<kind>/<idUser>/<sha256>.<ext>, served at /uploads/<key>.
+ * kind is "goals" (card and board backgrounds) or "avatars" (profile pictures).
+ * The database stores the key "<kind>/<idUser>/<sha256>.<ext>".
  * - outside public/ and outside git (UPLOAD_DIR, default "uploads")
  * - the name is the hash of the content: the same image uploaded twice is stored once,
  *   and a key never changes content, so browsers may cache it for a year
@@ -42,13 +43,15 @@ const looksLikeImage = (buffer: Buffer, mimetype: string) => {
     }
 };
 
-/** Save an uploaded goal image of a user and return its key. */
-export const saveGoalImage = async (buffer: Buffer, mimetype: string, idUser: number): Promise<string> => {
+export type ImageKind = "goals" | "avatars";
+
+/** Save an uploaded image of a user and return its key. */
+export const saveImage = async (buffer: Buffer, mimetype: string, idUser: number, kind: ImageKind = "goals"): Promise<string> => {
     if (!looksLikeImage(buffer, mimetype)) {
         throw new Error("The file is not a valid JPEG, PNG or WEBP image.");
     }
     const hash = crypto.createHash("sha256").update(buffer).digest("hex");
-    const key = `goals/${idUser}/${hash}.${EXTENSIONS[mimetype]}`;
+    const key = `${kind}/${idUser}/${hash}.${EXTENSIONS[mimetype]}`;
     const filePath = path.join(UPLOAD_ROOT, key);
 
     await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -87,17 +90,25 @@ export const removeUnusedGoalImages = async (keys: (string | null | undefined)[]
     });
     const used = new Set(stillUsed.flatMap(goal => [goal.background, goal.boardBackground]));
 
-    await Promise.all(candidates
-        .filter(key => !used.has(key))
-        .map(async key => {
-            const filePath = filePathOf(key);
-            if (!filePath) return;
-            try {
-                await fs.unlink(filePath);
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                    console.error(`Cannot delete goal image ${key}:`, error);
-                }
-            }
-        }));
+    await deleteFiles(candidates.filter(key => !used.has(key)));
 };
+
+/** Delete a profile picture that no user uses any more (after it is replaced or removed). */
+export const removeUnusedAvatar = async (key: string | null | undefined) => {
+    if (!key || !key.startsWith("avatars/")) return;
+    const stillUsed = await prisma.user.count({ where: { avatar: key } });
+    if (stillUsed === 0) await deleteFiles([key]);
+};
+
+// Errors are logged, never thrown: a leftover file must not fail the request
+const deleteFiles = (keys: string[]) => Promise.all(keys.map(async key => {
+    const filePath = filePathOf(key);
+    if (!filePath) return;
+    try {
+        await fs.unlink(filePath);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            console.error(`Cannot delete image ${key}:`, error);
+        }
+    }
+}));

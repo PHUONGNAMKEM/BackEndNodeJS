@@ -1,6 +1,6 @@
 import multer from 'multer'
 import { NextFunction, Request, Response } from 'express';
-import { saveGoalImage } from 'src/services/storage/imageStorage';
+import { ImageKind, saveImage } from 'src/services/storage/imageStorage';
 
 const ALLOWED_MIME_TYPES = ['image/png', 'image/jpg', 'image/jpeg', 'image/webp'];
 // The browser compresses images before sending them (WEBP, max 1920px), so 2MB is plenty
@@ -32,7 +32,7 @@ const uploadedFiles = (req: Request): Express.Multer.File[] => {
  * Run a multer handler, store the files, and set file.filename to the stored key
  * (controllers read it as before). Every error becomes a clean JSON 400 response.
  */
-const withStorage = (handler: (req: Request, res: Response, cb: (err?: unknown) => void) => void) => {
+const withStorage = (handler: (req: Request, res: Response, cb: (err?: unknown) => void) => void, kind: ImageKind = 'goals') => {
     return (req: Request, res: Response, next: NextFunction) => {
         const fail = (err: unknown) => {
             const message = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
@@ -51,7 +51,7 @@ const withStorage = (handler: (req: Request, res: Response, cb: (err?: unknown) 
             if (err) return fail(err);
             try {
                 for (const file of uploadedFiles(req)) {
-                    file.filename = await saveGoalImage(file.buffer, file.mimetype, Number(req.user!.id));
+                    file.filename = await saveImage(file.buffer, file.mimetype, Number(req.user!.id), kind);
                 }
                 next();
             } catch (storeError) {
@@ -61,8 +61,8 @@ const withStorage = (handler: (req: Request, res: Response, cb: (err?: unknown) 
     };
 }
 
-const fileUploadMiddleware = (fieldName: string) =>
-    withStorage(uploader.single(fieldName));
+const fileUploadMiddleware = (fieldName: string, kind: ImageKind = 'goals') =>
+    withStorage(uploader.single(fieldName), kind);
 
 const fileUploadFieldsMiddleware = (fieldNames: string[]) =>
     withStorage(uploader.fields(fieldNames.map(name => ({ name, maxCount: 1 }))));

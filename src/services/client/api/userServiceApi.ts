@@ -1,6 +1,7 @@
 import { prisma } from "config/client"
 import bcrypt from 'bcrypt';
 import { comparePassword, hashPassword } from "src/utils/hash";
+import { removeUnusedAvatar } from "src/services/storage/imageStorage";
 
 const saltRounds = 10;
 
@@ -12,6 +13,7 @@ const publicUserSelect = {
     point: true,
     rank: true,
     role: true,
+    avatar: true,
     createdAt: true,
     updatedAt: true,
 };
@@ -91,6 +93,18 @@ const handleUpdateAccount = async (idUser: number, username: string, email: stri
     return { ...user, id: user.idUser };
 }
 
+// avatarKey: key returned by imageStorage, or null to go back to the initial letter
+const handleSetAvatar = async (idUser: number, avatarKey: string | null) => {
+    const before = await prisma.user.findUnique({ where: { idUser }, select: { avatar: true } });
+    const user = await prisma.user.update({
+        where: { idUser },
+        data: { avatar: avatarKey },
+        select: publicUserSelect
+    });
+    if (before?.avatar !== avatarKey) await removeUnusedAvatar(before?.avatar);
+    return { ...user, id: user.idUser };
+}
+
 const handleChangePassword = async (idUser: number, currentPassword: string, newPassword: string) => {
     const user = await prisma.user.findUnique({ where: { idUser }, select: { password: true } });
     if (!user) {
@@ -110,5 +124,5 @@ const handleChangePassword = async (idUser: number, currentPassword: string, new
 
 export {
     handleGetAllUserAPI, handleGetUserById, handleRegister, handleUpdateUser, handleDeleteUser,
-    handleGetAccount, handleUpdateAccount, handleChangePassword
+    handleGetAccount, handleUpdateAccount, handleChangePassword, handleSetAvatar
 }

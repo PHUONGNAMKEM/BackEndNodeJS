@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { handleUserLogin } from "services/client/api/loginServiceApi";
-import { handleChangePassword, handleGetAccount, handleUpdateAccount } from "services/client/api/userServiceApi";
+import { handleChangePassword, handleGetAccount, handleSetAvatar, handleUpdateAccount } from "services/client/api/userServiceApi";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -101,6 +101,30 @@ const changePasswordAPI = async (req: Request, res: Response) => {
     }
 }
 
+// PUT /account/avatar (multipart, field "avatar"): the upload middleware already stored the file
+const updateAvatarAPI = async (req: Request, res: Response) => {
+    try {
+        const key = req.file?.filename;
+        if (!key) {
+            return res.status(400).json({ data: null, message: "Please choose an image", success: false, statusCode: 400 });
+        }
+        const user = await handleSetAvatar(Number(req.user!.id), key);
+        return res.status(200).json({ data: { user }, message: "Profile picture updated", success: true, statusCode: 200 });
+    } catch (error) {
+        return res.status(500).json({ data: null, message: "Cannot update the profile picture", success: false, statusCode: 500 });
+    }
+}
+
+// DELETE /account/avatar: back to the initial letter
+const removeAvatarAPI = async (req: Request, res: Response) => {
+    try {
+        const user = await handleSetAvatar(Number(req.user!.id), null);
+        return res.status(200).json({ data: { user }, message: "Profile picture removed", success: true, statusCode: 200 });
+    } catch (error) {
+        return res.status(500).json({ data: null, message: "Cannot remove the profile picture", success: false, statusCode: 500 });
+    }
+}
+
 export {
-    loginAPI, logoutAPI, getAccountAPI, updateAccountAPI, changePasswordAPI
+    loginAPI, logoutAPI, getAccountAPI, updateAccountAPI, changePasswordAPI, updateAvatarAPI, removeAvatarAPI
 }
