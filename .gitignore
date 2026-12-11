@@ -1,3 +1,7 @@
 node_modules
 dist
 .env
+# Uploaded images (D-018): user data, not code
+uploads/
+public/images/backgroundGoal/*
+!public/images/backgroundGoal/background_default.jpg

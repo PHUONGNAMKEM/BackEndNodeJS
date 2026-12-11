@@ -1,51 +1,43 @@
 import multer from 'multer'
-import path from 'path'
-import { v4 } from 'uuid';
-import fs from 'fs';
+import { NextFunction, Request, Response } from 'express';
+import { saveGoalImage } from 'src/services/storage/imageStorage';
 
 const ALLOWED_MIME_TYPES = ['image/png', 'image/jpg', 'image/jpeg', 'image/webp'];
-const MAX_FILE_SIZE_MB = 5;
+// The browser compresses images before sending them (WEBP, max 1920px), so 2MB is plenty
+const MAX_FILE_SIZE_MB = 2;
 
-const buildUploader = (dir: string) => multer({
-    storage: multer.diskStorage({
-        destination: (req, file, cb) => {
-            // Folder can be overridden with the "folder-upload" header, otherwise use the default dir
-            const folderFromHeader = req.headers['folder-upload'] as string;
-            const finalDir = folderFromHeader || dir;
-            const fullPath = path.join('public/images/', finalDir);
-
-            if (!fs.existsSync(fullPath)) {
-                fs.mkdirSync(fullPath, { recursive: true });
-            }
-
-            cb(null, fullPath);
-        },
-        filename: (req, file, cb) => {
-            const extension = path.extname(file.originalname); // .png, .jpg, ...
-            cb(null, v4() + extension);
-        }
-    }),
+// Keep the upload in memory: imageStorage decides the file name (hash of the content)
+// and the folder (per user). The client can no longer choose where files are written.
+const uploader = multer({
+    storage: multer.memoryStorage(),
     limits: {
         fileSize: 1024 * 1024 * MAX_FILE_SIZE_MB
     },
-    fileFilter: (req: Express.Request, file: Express.Multer.File, cb: Function) => {
+    fileFilter: (req, file, cb) => {
         if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
             cb(null, true);
         } else {
-            cb(new Error('Only JPEG, PNG and WEBP images are allowed.'), false);
+            cb(new Error('Only JPEG, PNG and WEBP images are allowed.'));
         }
     },
 });
 
-// Wrap a multer handler so every upload error becomes a clean JSON 400 response
-const withErrorHandling = (handler: (req: any, res: any, cb: (err: any) => void) => void) => {
-    return (req: any, res: any, next: any) => {
-        handler(req, res, (err: any) => {
-            if (!err) return next();
+const uploadedFiles = (req: Request): Express.Multer.File[] => {
+    if (req.file) return [req.file];
+    if (req.files && !Array.isArray(req.files)) return Object.values(req.files).flat();
+    return Array.isArray(req.files) ? req.files : [];
+};
 
+/**
+ * Run a multer handler, store the files, and set file.filename to the stored key
+ * (controllers read it as before). Every error becomes a clean JSON 400 response.
+ */
+const withStorage = (handler: (req: Request, res: Response, cb: (err?: unknown) => void) => void) => {
+    return (req: Request, res: Response, next: NextFunction) => {
+        const fail = (err: unknown) => {
             const message = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
                 ? `File is too large (max ${MAX_FILE_SIZE_MB}MB)`
-                : (err as Error).message || 'Upload failed';
+                : (err as Error)?.message || 'Upload failed';
 
             return res.status(400).json({
                 data: null,
@@ -53,15 +45,27 @@ const withErrorHandling = (handler: (req: any, res: any, cb: (err: any) => void)
                 success: false,
                 statusCode: 400,
             });
+        };
+
+        handler(req, res, async (err?: unknown) => {
+            if (err) return fail(err);
+            try {
+                for (const file of uploadedFiles(req)) {
+                    file.filename = await saveGoalImage(file.buffer, file.mimetype, Number(req.user!.id));
+                }
+                next();
+            } catch (storeError) {
+                fail(storeError);
+            }
         });
     };
 }
 
-const fileUploadMiddleware = (fieldName: string, dir: string = 'backgroundGoal') =>
-    withErrorHandling(buildUploader(dir).single(fieldName));
+const fileUploadMiddleware = (fieldName: string) =>
+    withStorage(uploader.single(fieldName));
 
-const fileUploadFieldsMiddleware = (fieldNames: string[], dir: string = 'backgroundGoal') =>
-    withErrorHandling(buildUploader(dir).fields(fieldNames.map(name => ({ name, maxCount: 1 }))));
+const fileUploadFieldsMiddleware = (fieldNames: string[]) =>
+    withStorage(uploader.fields(fieldNames.map(name => ({ name, maxCount: 1 }))));
 
-export { fileUploadFieldsMiddleware };
+export { fileUploadFieldsMiddleware, MAX_FILE_SIZE_MB };
 export default fileUploadMiddleware;

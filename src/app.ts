@@ -6,6 +6,7 @@ import apiRoutes from "routes/api";
 import cors from 'cors';
 import http from 'http';
 import { Server } from "socket.io";
+import { UPLOAD_ROOT } from 'src/services/storage/imageStorage';
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -41,6 +42,9 @@ app.use(express.urlencoded({ extended: true }));
 
 // config static files: images/css/js
 app.use(express.static('public'));
+
+// uploaded images (D-018): the file name is the hash of its content, so it never changes
+app.use('/uploads', express.static(UPLOAD_ROOT, { maxAge: '365d', immutable: true }));
 
 // config routes
 webRoutes(app);

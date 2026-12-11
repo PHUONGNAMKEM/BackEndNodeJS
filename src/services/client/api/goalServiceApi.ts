@@ -1,7 +1,7 @@
 import { GoalStatus, Prisma } from "@prisma/client";
 import { prisma } from "config/client"
 import dayjs, { Dayjs } from "dayjs";
-import { removeUnusedGoalImages } from "src/utils/goalImage";
+import { removeUnusedGoalImages } from "src/services/storage/imageStorage";
 
 const goalInclude = {
     goalTypes: {
