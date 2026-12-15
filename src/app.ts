@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from "express";
 import cors from 'cors';
 import apiRoutes from "routes/api";
 import { prisma } from "config/client";
+import { startDemo } from 'src/services/demo';
 import { UPLOAD_ROOT } from 'src/services/storage/imageStorage';
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -61,6 +62,8 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
 
 const onListening = () => console.log(`My app is running on port: ${PORT}`);
 const server = HOST ? app.listen(PORT, HOST, onListening) : app.listen(PORT, onListening);
+
+startDemo();
 
 // systemd restart: finish the running requests, then close the database connections
 const shutdown = () => {

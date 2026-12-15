@@ -1,5 +1,6 @@
 import multer from 'multer'
 import { NextFunction, Request, Response } from 'express';
+import { isDemoUser } from 'src/services/demo';
 import { ImageKind, saveImage } from 'src/services/storage/imageStorage';
 
 const ALLOWED_MIME_TYPES = ['image/png', 'image/jpg', 'image/jpeg', 'image/webp'];
@@ -14,7 +15,10 @@ const uploader = multer({
         fileSize: 1024 * 1024 * MAX_FILE_SIZE_MB
     },
     fileFilter: (req, file, cb) => {
-        if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+        if (isDemoUser((req as Request).user?.id)) {
+            // a public account must not become free picture hosting
+            cb(new Error('Pictures cannot be uploaded with the demo account.'));
+        } else if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
             cb(null, true);
         } else {
             cb(new Error('Only JPEG, PNG and WEBP images are allowed.'));

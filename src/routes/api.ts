@@ -10,6 +10,7 @@ import { deleteUserAPI, getAllUserAPI, getUserByIdAPI, registerAPI, updateUserAP
 import express, { Express } from 'express';
 import { checkValidJWT } from 'src/middleware/jwt.middleware';
 import { authorizeRole, authorizeSelfOrAdmin } from "src/middleware/authRole.middleware";
+import { notForDemo, trackDemo } from 'src/middleware/demo.middleware';
 import { checkGoalOwner, checkLabelOwner } from 'src/middleware/goalOwner.middleware';
 import {
     createTaskAPI, deleteTaskAPI, getAllTasksOfUserAPI, getTaskByIdOfGoal, updateStatusTask, updateTaskAPI,
@@ -34,15 +35,15 @@ const apiRoutes = (app: Express) => {
 
     // Account (the logged-in user)
     router.get('/account', getAccountAPI);
-    router.put('/account', updateAccountAPI);
-    router.put('/account/password', changePasswordAPI);
-    router.put('/account/avatar', fileUploadMiddleware('avatar', 'avatars'), updateAvatarAPI);
-    router.delete('/account/avatar', removeAvatarAPI);
+    router.put('/account', notForDemo, updateAccountAPI);
+    router.put('/account/password', notForDemo, changePasswordAPI);
+    router.put('/account/avatar', notForDemo, fileUploadMiddleware('avatar', 'avatars'), updateAvatarAPI);
+    router.delete('/account/avatar', notForDemo, removeAvatarAPI);
 
     // User (admin screens; a normal user only reaches their own record, see also /account)
     router.get('/user', authorizeRole(["ADMIN"]), getAllUserAPI);
     router.get('/user/:id', authorizeSelfOrAdmin('id'), getUserByIdAPI);
-    router.put('/user/:id', authorizeSelfOrAdmin('id'), updateUserAPI);
+    router.put('/user/:id', authorizeSelfOrAdmin('id'), notForDemo, updateUserAPI);
     router.delete('/user/:id', authorizeRole(["ADMIN"]), deleteUserAPI);
 
     // Goal
@@ -84,7 +85,7 @@ const apiRoutes = (app: Express) => {
     router.delete('/goal/:idGoal/column/:idColumn', ownGoalParam, deleteColumnAPI);
     router.put('/goal/:idGoal/column/:idColumn', ownGoalParam, updateColumnAPI);
 
-    app.use('/api', checkValidJWT, router);
+    app.use('/api', checkValidJWT, trackDemo, router);
 }
 
 export default apiRoutes;
