@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { prisma } from "config/client";
+import { CLOUDINARY_FOLDER, cloudinaryEnabled, deleteFromCloudinary, isCloudinaryUrl, uploadToCloudinary } from "./cloudinary";
 
 /**
  * Where uploaded images live (decision D-018).
@@ -16,7 +17,8 @@ import { prisma } from "config/client";
  * Old images: public/images/backgroundGoal/<uuid>.<ext>, the database stores only the
  * file name (no "/"). They are still served and cleaned up, never moved.
  *
- * To move to cloud storage later (S3, R2, Cloudinary...), change only this file.
+ * Cloud mode: when Cloudinary is configured (see cloudinary.ts), new images go to Cloudinary instead
+ * and the database stores their full https URL. Deleting works for both kinds of keys.
  */
 
 export const UPLOAD_ROOT = path.resolve(process.env.UPLOAD_DIR || "uploads");
@@ -51,6 +53,9 @@ export const saveImage = async (buffer: Buffer, mimetype: string, idUser: number
         throw new Error("The file is not a valid JPEG, PNG or WEBP image.");
     }
     const hash = crypto.createHash("sha256").update(buffer).digest("hex");
+    if (cloudinaryEnabled) {
+        return uploadToCloudinary(buffer, mimetype, `${CLOUDINARY_FOLDER}/${kind}/${idUser}/${hash}`);
+    }
     const key = `${kind}/${idUser}/${hash}.${EXTENSIONS[mimetype]}`;
     const filePath = path.join(UPLOAD_ROOT, key);
 
@@ -65,6 +70,7 @@ export const saveImage = async (buffer: Buffer, mimetype: string, idUser: number
 
 // Disk path of a stored key or legacy file name; null when it points outside the image folders
 const filePathOf = (key: string): string | null => {
+    if (/^https?:\/\//.test(key)) return null; // a URL is never a local file
     if (!key.includes("/")) return path.join(LEGACY_DIR, path.basename(key));
     const filePath = path.resolve(UPLOAD_ROOT, key);
     return filePath.startsWith(UPLOAD_ROOT + path.sep) ? filePath : null;
@@ -95,13 +101,14 @@ export const removeUnusedGoalImages = async (keys: (string | null | undefined)[]
 
 /** Delete a profile picture that no user uses any more (after it is replaced or removed). */
 export const removeUnusedAvatar = async (key: string | null | undefined) => {
-    if (!key || !key.startsWith("avatars/")) return;
+    if (!key || !(key.startsWith("avatars/") || isCloudinaryUrl(key))) return;
     const stillUsed = await prisma.user.count({ where: { avatar: key } });
     if (stillUsed === 0) await deleteFiles([key]);
 };
 
 // Errors are logged, never thrown: a leftover file must not fail the request
 const deleteFiles = (keys: string[]) => Promise.all(keys.map(async key => {
+    if (isCloudinaryUrl(key)) return deleteFromCloudinary(key);
     const filePath = filePathOf(key);
     if (!filePath) return;
     try {
