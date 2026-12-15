@@ -1,0 +1,106 @@
+# Push lên nhánh chính -> build thử trên GitHub -> SSH vào VPS -> VPS chạy deploy/auto-deploy.sh
+# Cần 3 secret (Settings -> Secrets and variables -> Actions -> New repository secret):
+#   VPS_HOST         103.72.56.46
+#   VPS_SSH_KEY      khoá riêng deploy của app (cat /root/.ssh/goal_deploy)
+#   VPS_KNOWN_HOSTS  echo "103.72.56.46 $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+
+name: Deploy lên VPS
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build thử
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: prisma generate (nếu có)
+        run: if [ -f prisma/schema.prisma ]; then npx prisma generate; fi
+      - name: build (nếu có script build)
+        run: if grep -q '"build"' package.json; then npm run build; fi
+
+  deploy:
+    name: Deploy lên VPS
+    needs: build
+    if: github.repository == 'PHUONGNAMKEM/BackEndNodeJS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Kiểm tra secret
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          [ -n "$VPS_HOST" ] || missing="$missing VPS_HOST"
+          [ -n "$VPS_SSH_KEY" ] || missing="$missing VPS_SSH_KEY"
+          [ -n "$VPS_KNOWN_HOSTS" ] || missing="$missing VPS_KNOWN_HOSTS"
+          if [ -n "$missing" ]; then
+            echo "::error::Thiếu secret:$missing (Settings -> Secrets and variables -> Actions)"
+            exit 1
+          fi
+
+      - name: SSH vào VPS và chạy auto-deploy.sh
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          VPS_HOST=$(printf '%s' "$VPS_HOST" | tr -d '[:space:]')
+          umask 077
+          # Chuẩn hoá khoá dán từ terminal Windows (bỏ \r, khoảng trắng, dòng nối sai)
+          printf '%s\n' "$VPS_SSH_KEY" | python3 -c '
+          import re, sys
+          sys.stdout.reconfigure(newline="\n")
+          t = sys.stdin.read().replace("\r", "")
+          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", t, re.S)
+          if not m:
+              sys.exit("Không thấy cặp dòng -----BEGIN/END ... PRIVATE KEY----- (có thể đã dán khoá .pub)")
+          body = "".join(m.group(2).split())
+          print("-----BEGIN %s-----" % m.group(1))
+          for i in range(0, len(body), 70):
+              print(body[i:i + 70])
+          print("-----END %s-----" % m.group(1))
+          ' > ~/.ssh/deploy_key \
+            || { echo "::error::VPS_SSH_KEY sai: dán đủ từ -----BEGIN OPENSSH PRIVATE KEY----- đến hết -----END OPENSSH PRIVATE KEY-----"; exit 1; }
+          printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$' > ~/.ssh/known_hosts || true
+
+          fp=$(ssh-keygen -lf ~/.ssh/deploy_key) \
+            || { echo "::error::VPS_SSH_KEY không đọc được dù có BEGIN/END: copy lại."; exit 1; }
+          echo "::notice::Vân tay VPS_SSH_KEY: $fp (so với: ssh-keygen -lf /root/.ssh/goal_deploy.pub)"
+          ssh-keygen -lf ~/.ssh/known_hosts >/dev/null \
+            || { echo "::error::VPS_KNOWN_HOSTS sai định dạng: phải là 1 dòng '103.72.56.46 ssh-ed25519 AAAA...'"; exit 1; }
+
+          set +e
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+              -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 -o ConnectTimeout=20 \
+              "root@$VPS_HOST" deploy
+          rc=$?
+          if [ $rc -eq 255 ]; then
+            echo "::error::SSH không vào được VPS (255). Host key verification failed -> sửa VPS_KNOWN_HOSTS; Permission denied (publickey) -> VPS_SSH_KEY không khớp (so vân tay); timed out -> VPS_HOST/tường lửa/fail2ban."
+          fi
+          exit $rc
+
+      - name: Xoá khoá
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -1,0 +1,30 @@
+# MySQL for the Node apps on the VPS. Installed as /opt/db/docker-compose.yml by first-install.sh.
+# Only listens on 127.0.0.1: Docker bypasses ufw, so never publish the port on 0.0.0.0.
+name: db
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mysql
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Missing MYSQL_ROOT_PASSWORD in /opt/db/.env}"
+      MYSQL_ROOT_HOST: localhost   # root only from inside the container
+      TZ: Asia/Ho_Chi_Minh
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # Like MySQL on Windows: the migrations mix `goaltype` and `GoalType`.
+      # Can only be set when the data volume is created; changing it later needs a new volume.
+      - --lower-case-table-names=1
+      # Small server shared with HRM
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+      - --max-connections=50
+    ports: ["127.0.0.1:3306:3306"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+volumes:
+  mysql-data:
