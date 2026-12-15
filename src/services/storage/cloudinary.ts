@@ -53,7 +53,8 @@ const errorMessage = async (response: Response) => {
 /** Upload an image and return its delivery URL. */
 export const uploadToCloudinary = async (buffer: Buffer, mimetype: string, publicId: string): Promise<string> => {
     // overwrite=false: an image with this public id (same content) is kept as it is
-    const form = signedForm({ public_id: publicId, overwrite: "false" });
+    // asset_folder: the folder shown in the Media Library. New Cloudinary accounts do not read it from the public id
+    const form = signedForm({ public_id: publicId, asset_folder: CLOUDINARY_FOLDER, overwrite: "false" });
     form.append("file", new Blob([buffer], { type: mimetype }), "image");
 
     const response = await fetch(`${API_BASE}/upload`, { method: "POST", body: form });
